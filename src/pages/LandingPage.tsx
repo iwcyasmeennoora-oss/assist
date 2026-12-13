@@ -338,7 +338,7 @@ export function LandingPage() {
               to="/dashboard"
               className="hover:text-slate-900 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
-              Demo Workspace
+              Workspace
             </Link>
             <Link
               to="/login"
@@ -403,7 +403,7 @@ export function LandingPage() {
               onClick={() => setMobileMenuOpen(false)}
               className="block px-3 py-2.5 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
-              Demo Workspace
+              Workspace
             </Link>
             <Link
               to="/login"
@@ -469,10 +469,10 @@ export function LandingPage() {
                   <span>Grounded in your Knowledge Base</span>
                   <span aria-hidden="true">·</span>
                   <Link
-                    to="/dashboard"
+                    to={user ? '/dashboard' : '/signup'}
                     className="font-medium text-teal-700 hover:text-teal-800 underline underline-offset-4"
                   >
-                    Try Demo Workspace
+                    {user ? 'Open Workspace' : 'Create Free Workspace'}
                   </Link>
                 </div>
               </div>
@@ -736,8 +736,8 @@ export function LandingPage() {
                   Ready to set up your support workspace?
                 </h2>
                 <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
-                  Create your workspace in minutes, or explore the live demo
-                  with sample conversations, leads, and articles.
+                  Create your workspace in minutes, connect your Knowledge Base,
+                  and manage every support chat and lead in one place.
                 </p>
                 <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-slate-300">
                   <span>Guided onboarding</span>
@@ -757,10 +757,10 @@ export function LandingPage() {
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </Link>
                 <Link
-                  to="/dashboard"
+                  to={user ? '/dashboard' : '/login'}
                   className="inline-flex items-center justify-center min-h-[44px] px-5 py-2.5 rounded-lg text-sm font-medium bg-white/10 text-white hover:bg-white/15 border border-white/15 transition-colors whitespace-nowrap shrink-0"
                 >
-                  Demo Workspace
+                  {user ? 'Go to Dashboard' : 'Sign In'}
                 </Link>
               </div>
             </div>
@@ -815,7 +815,7 @@ export function LandingPage() {
               to="/dashboard"
               className="hover:text-slate-900 transition-colors"
             >
-              Demo Workspace
+              Workspace
             </Link>
           </nav>
 

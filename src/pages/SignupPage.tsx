@@ -306,7 +306,7 @@ export function SignupPage() {
                   >
                     Terms and Conditions
                   </button>{' '}
-                  for using the VIRELEO Assist frontend preview.
+                  for using the VIRELEO Assist platform.
                 </label>
               </div>
 
@@ -318,9 +318,9 @@ export function SignupPage() {
 
               {showTermsSummary ? (
                 <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600 leading-relaxed">
-                  VIRELEO Assist is currently running as a frontend-only demo.
-                  Information entered here stays in your local browser session
-                  and is not transmitted to any external server.
+                  Your VIRELEO Assist account and workspace settings are stored
+                  securely in your connected Supabase project with role-based
+                  access controls.
                 </div>
               ) : null}
             </div>

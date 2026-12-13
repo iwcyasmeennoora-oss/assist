@@ -369,8 +369,8 @@ function OnboardingWizard() {
                     className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-700 cursor-pointer"
                   />
                   <span>
-                    Include illustrative starter FAQs and demo workspace metrics
-                    so I can explore right away.
+                    Include starter FAQs and welcome templates so my team can
+                    explore right away.
                   </span>
                 </label>
               </div>
@@ -393,7 +393,7 @@ function OnboardingWizard() {
                 </Button>
               ) : (
                 <span className="text-xs text-slate-500">
-                  Frontend setup preview
+                  3-step workspace setup
                 </span>
               )}
 
