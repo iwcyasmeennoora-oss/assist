@@ -915,6 +915,153 @@ export async function saveChatbotConfig(
   return { schemaMissing: false };
 }
 
+export interface ChatbotUsedArticle {
+  id: string;
+  title: string;
+  category: string;
+}
+
+export interface ChatbotReplyResult {
+  reply: string | null;
+  assistantName?: string;
+  grounded: boolean;
+  paused: boolean;
+  usedArticles: ChatbotUsedArticle[];
+  error?: string;
+}
+
+export async function generateWorkspaceChatbotReply(params: {
+  workspaceId: string;
+  message: string;
+  conversationId?: string;
+  history?: { sender: 'visitor' | 'assistant' | 'agent'; text: string }[];
+}): Promise<ChatbotReplyResult> {
+  if (!isSupabaseConfigured || !supabase) {
+    return {
+      reply: null,
+      grounded: false,
+      paused: false,
+      usedArticles: [],
+      error: 'Supabase is not configured for live AI replies.',
+    };
+  }
+
+  const trimmedMessage = params.message.trim();
+  if (!trimmedMessage) {
+    return {
+      reply: null,
+      grounded: false,
+      paused: false,
+      usedArticles: [],
+      error: 'Please enter a question to test the AI assistant.',
+    };
+  }
+
+  const { data: sessionData, error: sessionError } =
+    await supabase.auth.getSession();
+  if (sessionError || !sessionData.session?.access_token) {
+    return {
+      reply: null,
+      grounded: false,
+      paused: false,
+      usedArticles: [],
+      error: 'Your session has expired. Please sign in again to test AI replies.',
+    };
+  }
+
+  const { data, error } = await supabase.functions.invoke('chatbot-reply', {
+    body: {
+      workspaceId: params.workspaceId,
+      message: trimmedMessage,
+      ...(params.conversationId ? { conversationId: params.conversationId } : {}),
+      ...(params.history ? { history: params.history } : {}),
+    },
+  });
+
+  if (error) {
+    let detailedMessage = error.message || 'Unable to generate AI response.';
+    const errorWithContext = error as { context?: Response };
+    if (errorWithContext.context && typeof errorWithContext.context.json === 'function') {
+      try {
+        const parsed = (await errorWithContext.context.json()) as {
+          error?: string;
+        };
+        if (parsed?.error) {
+          detailedMessage = parsed.error;
+        }
+      } catch {
+        // Fall back to default error.message
+      }
+    } else if (detailedMessage.toLowerCase().includes('failed to send a request')) {
+      detailedMessage =
+        'The chatbot-reply Edge Function is not reachable yet. Deploy the Edge Function and configure GEMINI_API_KEY in Supabase secrets.';
+    }
+
+    return {
+      reply: null,
+      grounded: false,
+      paused: false,
+      usedArticles: [],
+      error: detailedMessage,
+    };
+  }
+
+  const payload = (data ?? {}) as {
+    reply?: unknown;
+    assistantName?: unknown;
+    grounded?: unknown;
+    paused?: unknown;
+    usedArticles?: unknown;
+    error?: unknown;
+  };
+
+  if (typeof payload.error === 'string' && payload.error.trim()) {
+    return {
+      reply: null,
+      grounded: false,
+      paused: false,
+      usedArticles: [],
+      error: payload.error,
+    };
+  }
+
+  if (typeof payload.reply !== 'string' || !payload.reply.trim()) {
+    return {
+      reply: null,
+      grounded: false,
+      paused: false,
+      usedArticles: [],
+      error: 'The AI assistant returned an empty response.',
+    };
+  }
+
+  const usedArticles: ChatbotUsedArticle[] = Array.isArray(payload.usedArticles)
+    ? payload.usedArticles
+        .filter(
+          (item): item is Record<string, unknown> =>
+            Boolean(item) && typeof item === 'object'
+        )
+        .map((item) => ({
+          id: String(item.id ?? ''),
+          title: String(item.title ?? ''),
+          category: String(item.category ?? 'FAQs'),
+        }))
+        .filter((item) => item.id && item.title)
+    : [];
+
+  return {
+    reply: payload.reply.trim(),
+    assistantName:
+      typeof payload.assistantName === 'string'
+        ? payload.assistantName
+        : undefined,
+    grounded: Boolean(payload.grounded),
+    paused: Boolean(payload.paused),
+    usedArticles,
+  };
+}
+
+
 function parseMessageSender(value: unknown): ChatMessage['sender'] {
   if (value === 'visitor' || value === 'assistant' || value === 'agent') {
     return value;

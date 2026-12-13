@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Bot, Check, Pause, Play, Send } from 'lucide-react';
 import { PageContainer } from '../components/layout/PageContainer';
 import { AlertBanner } from '../components/ui/AlertBanner';
@@ -20,6 +20,8 @@ import { WorkspaceStatusBanner } from '../components/ui/WorkspaceStatusBanner';
 import { useAuth } from '../context/AuthContext';
 import {
   type ChatbotConfigRecord,
+  type ChatbotUsedArticle,
+  generateWorkspaceChatbotReply,
   getChatbotConfig,
   saveChatbotConfig,
 } from '../services/workspaceService';
@@ -70,13 +72,31 @@ export function ChatbotPage() {
   >(DEFAULT_CHATBOT_CONFIG.primaryGoal);
   const [isActive, setIsActive] = useState(DEFAULT_CHATBOT_CONFIG.isActive);
   const [selectedPrompt, setSelectedPrompt] = useState<string>(SAMPLE_PROMPTS[0]);
+  const [customPrompt, setCustomPrompt] = useState('');
+  const [liveQuestion, setLiveQuestion] = useState<string | null>(null);
+  const [liveReply, setLiveReply] = useState<string | null>(null);
+  const [liveUsedArticles, setLiveUsedArticles] = useState<
+    ChatbotUsedArticle[]
+  >([]);
+  const [liveReplyLoading, setLiveReplyLoading] = useState(false);
+  const [liveReplyError, setLiveReplyError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<{
     variant: 'success' | 'warning' | 'error';
     message: string;
   } | null>(null);
 
+  const previewRequestIdRef = useRef(0);
+
   useEffect(() => {
+    previewRequestIdRef.current += 1;
+    setCustomPrompt('');
+    setLiveQuestion(null);
+    setLiveReply(null);
+    setLiveUsedArticles([]);
+    setLiveReplyLoading(false);
+    setLiveReplyError(null);
+
     if (!isLiveWorkspace || !workspace?.id) {
       setAssistantName(DEFAULT_CHATBOT_CONFIG.assistantName);
       setGreeting(DEFAULT_CHATBOT_CONFIG.greeting);
@@ -103,6 +123,59 @@ export function ChatbotPage() {
       cancelled = true;
     };
   }, [isLiveWorkspace, workspace?.id]);
+
+  const runPreviewPrompt = async (promptText: string) => {
+    const trimmed = promptText.trim();
+    if (!trimmed) return;
+
+    if (SAMPLE_PROMPTS.includes(trimmed)) {
+      setSelectedPrompt(trimmed);
+    }
+
+    if (!isLiveWorkspace || !workspace?.id) {
+      return;
+    }
+
+    const requestId = ++previewRequestIdRef.current;
+    setLiveQuestion(trimmed);
+    setLiveReply(null);
+    setLiveUsedArticles([]);
+    setLiveReplyError(null);
+    setLiveReplyLoading(true);
+
+    try {
+      const result = await generateWorkspaceChatbotReply({
+        workspaceId: workspace.id,
+        message: trimmed,
+      });
+
+      if (previewRequestIdRef.current !== requestId) {
+        return;
+      }
+
+      if (result.error || !result.reply) {
+        setLiveReplyError(
+          result.error ?? 'Unable to generate an AI response right now.'
+        );
+        return;
+      }
+
+      setLiveReply(result.reply);
+      setLiveUsedArticles(result.usedArticles);
+    } finally {
+      if (previewRequestIdRef.current === requestId) {
+        setLiveReplyLoading(false);
+      }
+    }
+  };
+
+  const handleCustomPromptSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!customPrompt.trim() || liveReplyLoading) return;
+    const question = customPrompt.trim();
+    setCustomPrompt('');
+    void runPreviewPrompt(question);
+  };
 
   const handleSave = async () => {
     if (!canManageChatbot) return;
@@ -344,11 +417,13 @@ export function ChatbotPage() {
               <div className="flex items-center justify-between gap-2">
                 <CardTitle>Visitor preview</CardTitle>
                 <span className="text-xs text-slate-500">
-                  {isLiveWorkspace ? 'Live config preview' : 'Illustrative UI'}
+                  {isLiveWorkspace ? 'Live Knowledge Base AI' : 'Illustrative UI'}
                 </span>
               </div>
               <CardDescription>
-                Preview how customers see your widget before publishing.
+                {isLiveWorkspace
+                  ? 'Test how your assistant answers using published Knowledge Base articles.'
+                  : 'Preview how customers see your widget before publishing.'}
               </CardDescription>
             </CardHeader>
 
@@ -380,7 +455,7 @@ export function ChatbotPage() {
                         : fallbackMessage.trim() || 'Our team is currently away.'}
                     </div>
 
-                    {isActive ? (
+                    {isActive && !isLiveWorkspace ? (
                       <>
                         <div className="flex justify-end">
                           <div className="bg-[#0B162C] text-white rounded-xl rounded-tr-sm px-3.5 py-2 text-sm max-w-[85%]">
@@ -393,29 +468,99 @@ export function ChatbotPage() {
                         </div>
                       </>
                     ) : null}
+
+                    {isActive && isLiveWorkspace ? (
+                      liveQuestion ? (
+                        <>
+                          <div className="flex justify-end">
+                            <div className="bg-[#0B162C] text-white rounded-xl rounded-tr-sm px-3.5 py-2 text-sm max-w-[85%]">
+                              {liveQuestion}
+                            </div>
+                          </div>
+
+                          {liveReplyLoading ? (
+                            <div className="bg-slate-100 text-slate-500 rounded-xl rounded-tl-sm px-3.5 py-2.5 text-sm leading-relaxed max-w-[90%]">
+                              Searching Knowledge Base &amp; generating reply...
+                            </div>
+                          ) : liveReplyError ? (
+                            <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl rounded-tl-sm px-3.5 py-2.5 text-xs leading-relaxed max-w-[95%]">
+                              {liveReplyError}
+                            </div>
+                          ) : liveReply ? (
+                            <div className="space-y-1.5 max-w-[90%]">
+                              <div className="bg-slate-100 text-slate-800 rounded-xl rounded-tl-sm px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap">
+                                {liveReply}
+                              </div>
+                              {liveUsedArticles.length > 0 ? (
+                                <p className="text-[11px] text-slate-500 px-1">
+                                  Sources:{' '}
+                                  {liveUsedArticles.map((a) => a.title).join(', ')}
+                                </p>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </>
+                      ) : (
+                        <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-2.5">
+                          Select a sample prompt or enter a question below to test a live Knowledge Base-grounded reply.
+                        </p>
+                      )
+                    ) : null}
                   </div>
 
                   {isActive ? (
-                    <div className="pt-3 border-t border-slate-100 space-y-2">
+                    <div className="pt-3 border-t border-slate-100 space-y-2.5">
                       <p className="text-xs font-medium text-slate-500">
                         Try sample prompt:
                       </p>
                       <div className="flex flex-wrap gap-1.5">
-                        {SAMPLE_PROMPTS.map((prompt) => (
-                          <button
-                            key={prompt}
-                            type="button"
-                            onClick={() => setSelectedPrompt(prompt)}
-                            className={`text-xs px-2.5 py-1.5 rounded-lg border transition-colors cursor-pointer text-left ${
-                              selectedPrompt === prompt
-                                ? 'bg-teal-50 border-teal-600/40 text-teal-800 font-medium'
-                                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                            }`}
-                          >
-                            {prompt}
-                          </button>
-                        ))}
+                        {SAMPLE_PROMPTS.map((prompt) => {
+                          const isSelected = isLiveWorkspace
+                            ? liveQuestion === prompt
+                            : selectedPrompt === prompt;
+                          return (
+                            <button
+                              key={prompt}
+                              type="button"
+                              disabled={isLiveWorkspace && liveReplyLoading}
+                              onClick={() => void runPreviewPrompt(prompt)}
+                              className={`text-xs px-2.5 py-1.5 rounded-lg border transition-colors cursor-pointer text-left disabled:opacity-60 disabled:cursor-not-allowed ${
+                                isSelected
+                                  ? 'bg-teal-50 border-teal-600/40 text-teal-800 font-medium'
+                                  : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                              }`}
+                            >
+                              {prompt}
+                            </button>
+                          );
+                        })}
                       </div>
+
+                      {isLiveWorkspace ? (
+                        <form
+                          onSubmit={handleCustomPromptSubmit}
+                          className="flex items-center gap-2 pt-1"
+                        >
+                          <TextInput
+                            value={customPrompt}
+                            disabled={liveReplyLoading}
+                            onChange={(e) => setCustomPrompt(e.target.value)}
+                            placeholder="Ask a visitor question..."
+                            aria-label="Test visitor question"
+                            className="text-xs py-1.5"
+                          />
+                          <Button
+                            type="submit"
+                            variant="primary"
+                            size="sm"
+                            disabled={liveReplyLoading || !customPrompt.trim()}
+                            aria-label="Send test question"
+                            leadingIcon={<Send className="w-3.5 h-3.5" aria-hidden="true" />}
+                          >
+                            Test
+                          </Button>
+                        </form>
+                      ) : null}
                     </div>
                   ) : (
                     <div className="pt-3 border-t border-slate-100 flex items-center gap-2 text-xs text-slate-500">
