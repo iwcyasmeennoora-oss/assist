@@ -969,96 +969,139 @@ export async function generateWorkspaceChatbotReply(params: {
     };
   }
 
-  const { data, error } = await supabase.functions.invoke('chatbot-reply', {
-    body: {
-      workspaceId: params.workspaceId,
-      message: trimmedMessage,
-      ...(params.conversationId ? { conversationId: params.conversationId } : {}),
-      ...(params.history ? { history: params.history } : {}),
-    },
-  });
+  const accessToken = sessionData.session.access_token;
 
-  if (error) {
-    let detailedMessage = error.message || 'Unable to generate AI response.';
-    const errorWithContext = error as { context?: Response };
-    if (errorWithContext.context && typeof errorWithContext.context.json === 'function') {
-      try {
-        const parsed = (await errorWithContext.context.json()) as {
-          error?: string;
-        };
-        if (parsed?.error) {
-          detailedMessage = parsed.error;
+  try {
+    const { data, error } = await supabase.functions.invoke('chatbot-reply', {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: {
+        workspaceId: params.workspaceId,
+        message: trimmedMessage,
+        ...(params.conversationId ? { conversationId: params.conversationId } : {}),
+        ...(params.history ? { history: params.history } : {}),
+      },
+      timeout: 30000,
+    });
+
+    if (error) {
+      let detailedMessage = error.message || 'Unable to generate AI response.';
+      const errorWithContext = error as { name?: string; context?: Response };
+      if (
+        errorWithContext.context &&
+        typeof errorWithContext.context.text === 'function'
+      ) {
+        try {
+          const rawText = await errorWithContext.context.text();
+          if (rawText) {
+            try {
+              const parsed = JSON.parse(rawText) as {
+                error?: string;
+                message?: string;
+                msg?: string;
+              };
+              const extracted = parsed?.error || parsed?.message || parsed?.msg;
+              if (extracted) {
+                detailedMessage = extracted;
+              }
+            } catch {
+              if (rawText.length < 300) {
+                detailedMessage = rawText;
+              }
+            }
+          }
+        } catch {
+          // Fall back to default error.message
         }
-      } catch {
-        // Fall back to default error.message
+      } else if (
+        detailedMessage.toLowerCase().includes('abort') ||
+        detailedMessage.toLowerCase().includes('timeout') ||
+        detailedMessage.toLowerCase().includes('timed out')
+      ) {
+        detailedMessage =
+          'The AI request timed out waiting for the server. Please redeploy chatbot-reply or try again.';
+      } else if (
+        detailedMessage.toLowerCase().includes('failed to send a request')
+      ) {
+        detailedMessage =
+          'The chatbot-reply Edge Function is not reachable yet. Deploy the Edge Function and configure GEMINI_API_KEY in Supabase secrets.';
       }
-    } else if (detailedMessage.toLowerCase().includes('failed to send a request')) {
-      detailedMessage =
-        'The chatbot-reply Edge Function is not reachable yet. Deploy the Edge Function and configure GEMINI_API_KEY in Supabase secrets.';
+
+      return {
+        reply: null,
+        grounded: false,
+        paused: false,
+        usedArticles: [],
+        error: detailedMessage,
+      };
     }
 
+    const payload = (data ?? {}) as {
+      reply?: unknown;
+      assistantName?: unknown;
+      grounded?: unknown;
+      paused?: unknown;
+      usedArticles?: unknown;
+      error?: unknown;
+    };
+
+    if (typeof payload.error === 'string' && payload.error.trim()) {
+      return {
+        reply: null,
+        grounded: false,
+        paused: false,
+        usedArticles: [],
+        error: payload.error,
+      };
+    }
+
+    if (typeof payload.reply !== 'string' || !payload.reply.trim()) {
+      return {
+        reply: null,
+        grounded: false,
+        paused: false,
+        usedArticles: [],
+        error: 'The AI assistant returned an empty response.',
+      };
+    }
+
+    const usedArticles: ChatbotUsedArticle[] = Array.isArray(payload.usedArticles)
+      ? payload.usedArticles
+          .filter(
+            (item): item is Record<string, unknown> =>
+              Boolean(item) && typeof item === 'object'
+          )
+          .map((item) => ({
+            id: String(item.id ?? ''),
+            title: String(item.title ?? ''),
+            category: String(item.category ?? 'FAQs'),
+          }))
+          .filter((item) => item.id && item.title)
+      : [];
+
+    return {
+      reply: payload.reply.trim(),
+      assistantName:
+        typeof payload.assistantName === 'string'
+          ? payload.assistantName
+          : undefined,
+      grounded: Boolean(payload.grounded),
+      paused: Boolean(payload.paused),
+      usedArticles,
+    };
+  } catch (err) {
     return {
       reply: null,
       grounded: false,
       paused: false,
       usedArticles: [],
-      error: detailedMessage,
+      error:
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to reach the AI assistant right now.',
     };
   }
-
-  const payload = (data ?? {}) as {
-    reply?: unknown;
-    assistantName?: unknown;
-    grounded?: unknown;
-    paused?: unknown;
-    usedArticles?: unknown;
-    error?: unknown;
-  };
-
-  if (typeof payload.error === 'string' && payload.error.trim()) {
-    return {
-      reply: null,
-      grounded: false,
-      paused: false,
-      usedArticles: [],
-      error: payload.error,
-    };
-  }
-
-  if (typeof payload.reply !== 'string' || !payload.reply.trim()) {
-    return {
-      reply: null,
-      grounded: false,
-      paused: false,
-      usedArticles: [],
-      error: 'The AI assistant returned an empty response.',
-    };
-  }
-
-  const usedArticles: ChatbotUsedArticle[] = Array.isArray(payload.usedArticles)
-    ? payload.usedArticles
-        .filter(
-          (item): item is Record<string, unknown> =>
-            Boolean(item) && typeof item === 'object'
-        )
-        .map((item) => ({
-          id: String(item.id ?? ''),
-          title: String(item.title ?? ''),
-          category: String(item.category ?? 'FAQs'),
-        }))
-        .filter((item) => item.id && item.title)
-    : [];
-
-  return {
-    reply: payload.reply.trim(),
-    assistantName:
-      typeof payload.assistantName === 'string'
-        ? payload.assistantName
-        : undefined,
-    grounded: Boolean(payload.grounded),
-    paused: Boolean(payload.paused),
-    usedArticles,
-  };
 }
 
 

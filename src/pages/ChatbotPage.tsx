@@ -162,6 +162,15 @@ export function ChatbotPage() {
 
       setLiveReply(result.reply);
       setLiveUsedArticles(result.usedArticles);
+    } catch (err) {
+      if (previewRequestIdRef.current !== requestId) {
+        return;
+      }
+      setLiveReplyError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to reach the AI assistant right now.'
+      );
     } finally {
       if (previewRequestIdRef.current === requestId) {
         setLiveReplyLoading(false);

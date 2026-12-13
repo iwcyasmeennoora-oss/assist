@@ -420,16 +420,28 @@ Deno.serve(async (req: Request): Promise<Response> => {
   try {
     const ai = new GoogleGenAI({
       apiKey: geminiApiKey,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
-
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: userPrompt,
-      config: {
-        systemInstruction,
+      httpOptions: {
+        timeout: 20000,
+        headers: { 'User-Agent': 'aistudio-build' },
       },
     });
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 22000);
+
+    let response;
+    try {
+      response = await ai.models.generateContent({
+        model: 'gemini-3.5-flash-lite',
+        contents: userPrompt,
+        config: {
+          systemInstruction,
+          abortSignal: controller.signal,
+        },
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     const replyText = response.text?.trim();
     if (!replyText) {
@@ -464,11 +476,39 @@ Deno.serve(async (req: Request): Promise<Response> => {
       usedArticles: citedArticles,
     });
   } catch (err) {
-    const errObj = err as { status?: number; message?: string };
+    const errObj = err as { name?: string; status?: number; message?: string };
+    const isAbort =
+      errObj?.name === 'AbortError' ||
+      (typeof errObj?.message === 'string' &&
+        errObj.message.toLowerCase().includes('aborted'));
+
+    if (isAbort) {
+      console.error('[chatbot-reply] Gemini request timed out after 22s');
+      return jsonResponse(
+        {
+          error:
+            'The AI model took too long to respond. Please try your question again.',
+        },
+        504
+      );
+    }
+
     const status =
       typeof errObj?.status === 'number' && errObj.status >= 400 && errObj.status < 600
         ? errObj.status
         : 502;
+
+    console.error('[chatbot-reply] Gemini API error status:', status);
+
+    if (status === 401 || status === 403) {
+      return jsonResponse(
+        {
+          error:
+            'GEMINI_API_KEY in Supabase secrets was rejected. Please verify the API key and redeploy.',
+        },
+        502
+      );
+    }
 
     if (status === 429) {
       return jsonResponse(
@@ -477,6 +517,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
             'AI rate limit reached. Please wait a moment and try your question again.',
         },
         429
+      );
+    }
+
+    if (status === 503) {
+      return jsonResponse(
+        {
+          error:
+            'The AI model is temporarily experiencing high demand. Please try again in a few seconds.',
+        },
+        503
       );
     }
 
