@@ -47,6 +47,7 @@ export default function App() {
           <Routes>
             {/* Public & Onboarding Routes */}
             <Route path="/" element={<LandingPage />} />
+            <Route path="/home" element={<Navigate to="/" replace />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/signup" element={<SignupPage />} />
             <Route path="/onboarding" element={<OnboardingPage />} />
